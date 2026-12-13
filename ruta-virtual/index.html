@@ -595,6 +595,8 @@ async function auth(kind){
   $('cErr').textContent='';
   if(!sb){$('cErr').textContent='No se pudo cargar Supabase (¿sin conexión?)';return}
   const email=$('cMail').value.trim(),password=$('cPass').value;
+  if(!email||!email.includes('@')){$('cErr').textContent='Escribe tu correo (arriba) antes de pulsar el botón.';return}
+  if(password.length<8){$('cErr').textContent='La contraseña debe tener al menos 8 caracteres.';return}
   const r=kind==='up'?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
   if(r.error){$('cErr').textContent=r.error.message;return}
   if(kind==='up'&&!r.data.session){$('cErr').textContent='Cuenta creada. Revisa tu correo para confirmarla y luego pulsa Entrar.';return}}
