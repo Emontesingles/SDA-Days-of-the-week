@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruta virtual · Tracker de carrera y peso</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0f1720;--card:#18232f;--line:#26364a;--txt:#e8eef5;--mut:#8ea0b5;--acc:#ff6a3d;--ok:#3ddc97;--warn:#ffc857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:var(--line);color:var(--txt)}
+button.pri{background:var(--acc);color:#fff;font-weight:600}
+button.ghost{background:transparent;border:1px solid var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.big{font-size:34px;font-weight:700}
+.big small{font-size:16px;color:var(--mut);font-weight:400}
+.bar{height:12px;background:var(--line);border-radius:8px;overflow:hidden;margin:10px 0}
+.bar>div{height:100%;background:linear-gradient(90deg,var(--acc),var(--warn));width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#121c27;border-radius:10px;padding:10px}
+.stat b{display:block;font-size:20px}
+.stat span{color:var(--mut);font-size:12px}
+#map{height:340px;border-radius:12px;border:1px solid var(--line)}
+.msg{padding:10px 12px;border-radius:10px;background:#121c27;border-left:4px solid var(--acc);margin-top:10px}
+.msg.ok{border-color:var(--ok)}
+.fab{position:fixed;right:20px;bottom:20px;width:62px;height:62px;border-radius:50%;font-size:34px;line-height:1;padding:0;box-shadow:0 6px 20px #0008;z-index:1000}
+.modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:2000;padding:12px}
+.modal.on{display:flex}
+.modal .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;width:100%;max-width:560px;max-height:90vh;overflow:auto}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0f1720;color:var(--txt)}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+.tabs button{flex:1;padding:8px}
+.tabs button.on{background:var(--acc)}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:8px}
+.opt small{color:var(--mut)}
+.log div{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.log button{padding:4px 8px;font-size:12px}
+.hide{display:none}
+.wchart{width:100%;height:auto;display:block}
+.wchart text{fill:#8ea0b5;font-size:11px}
+.modal.lock{background:#000d}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>🏃 Ruta virtual</h1>
+    <div style="display:flex;gap:6px">
+      <button class="ghost" id="btnNew">+ Reto</button>
+      <button class="ghost" id="btnData">Copia</button>
+    </div>
+  </div>
+
+  <div id="empty" class="card hide">
+    <p>Aún no tienes ningún reto. Elige una distancia o un sitio y empieza.</p>
+    <button class="pri" onclick="openNew()">Crear reto</button>
+  </div>
+
+  <div class="card" id="wcard">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <b>⚖️ Peso semanal</b>
+      <button class="ghost" id="wBtn">Añadir peso</button>
+    </div>
+    <div id="wInfo" style="color:var(--mut);font-size:13px;margin:6px 0"></div>
+    <div id="wChart"></div>
+    <div id="wLog" class="log"></div>
+  </div>
+
+  <div id="main" class="hide">
+    <div id="chList"></div>
+    <div class="card">
+      <b>Registro de salidas</b> <span style="color:var(--mut);font-size:12px">(suman a todos los retos activos desde su fecha de inicio)</span>
+      <div id="log" class="log" style="margin-top:6px"></div>
+    </div>
+  </div>
+</div>
+
+<button class="pri fab hide" id="fab" title="Añadir km de hoy">+</button>
+
+<!-- Añadir km -->
+<div class="modal" id="mAdd"><div class="box">
+  <b>Añadir kilómetros</b>
+  <label>Kilómetros</label>
+  <input id="addKm" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Ej. 8.5">
+  <label>Fecha</label>
+  <input id="addDate" type="date">
+  <div class="row" style="margin-top:14px">
+    <button class="ghost" onclick="closeM('mAdd')">Cancelar</button>
+    <button class="pri" id="addOk">Guardar</button>
+  </div>
+</div></div>
+
+<!-- Nuevo reto -->
+<div class="modal" id="mNew"><div class="box">
+  <b>Nuevo reto</b>
+  <div class="tabs" style="margin-top:8px">
+    <button id="t1" class="on">Por distancia</button>
+    <button id="t2">Sitios notables</button>
+    <button id="t3">Origen → destino</button>
+  </div>
+
+  <div id="p1">
+    <div class="row">
+      <div><label>Distancia (km)</label><input id="sKm" type="number" value="150"></div>
+      <div><label>Días para lograrlo</label><input id="sDays" type="number" value="15"></div>
+    </div>
+    <label>Salida</label>
+    <input id="sFrom" list="dl_sFrom" autocomplete="off" value="Gijón">
+    <datalist id="dl_sFrom"></datalist><datalist id="dl_cFrom"></datalist><datalist id="dl_cTo"></datalist>
+    <div style="margin-top:8px"><button class="ghost" id="sLoc">📍 Usar mi ubicación</button></div>
+    <div style="margin-top:12px"><button class="pri" id="sGo">Sugerir destinos</button></div>
+    <div id="sOut"></div>
+  </div>
+
+  <div id="p2" class="hide">
+    <label>Días para lograrlo</label>
+    <input id="nDays" type="number" value="20">
+    <div id="nList"></div>
+  </div>
+
+  <div id="p3" class="hide">
+    <div class="row">
+      <div><label>Origen</label><input id="cFrom" list="dl_cFrom" autocomplete="off" placeholder="Gijón"></div>
+      <div><label>Destino</label><input id="cTo" list="dl_cTo" autocomplete="off" placeholder="Santander"></div>
+    </div>
+    <label>Días para lograrlo</label>
+    <input id="cDays" type="number" value="10">
+    <div style="margin-top:12px"><button class="pri" id="cGo">Calcular ruta</button></div>
+    <div id="cOut"></div>
+  </div>
+
+  <div style="margin-top:14px"><button class="ghost" onclick="closeM('mNew')">Cerrar</button></div>
+</div></div>
+
+<!-- Peso (popup obligatorio si toca) -->
+<div class="modal" id="mW"><div class="box">
+  <b id="wTitle">⚖️ Toca pesarse</b>
+  <p id="wText" style="color:var(--mut);font-size:13px">Pésate nada más levantarte, antes de desayunar y tras ir al baño.</p>
+  <label>Peso (kg)</label>
+  <input id="wKg" type="number" step="0.1" min="20" inputmode="decimal" placeholder="Ej. 72.4">
+  <label>Fecha</label>
+  <input id="wDate" type="date">
+  <div class="row" style="margin-top:14px">
+    <button class="ghost" id="wCancel">Cancelar</button>
+    <button class="pri" id="wOk">Guardar</button>
+  </div>
+</div></div>
+
+<!-- Copia -->
+<div class="modal" id="mData"><div class="box">
+  <b>Copia de seguridad</b>
+  <p style="color:var(--mut);font-size:13px">Los datos se guardan en este navegador. Descarga una copia por si cambias de dispositivo.</p>
+  <div class="row">
+    <button class="pri" id="exp">Descargar copia</button>
+    <button id="imp">Importar copia</button>
+  </div>
+  <input type="file" id="impFile" accept=".json" class="hide">
+  <div style="margin-top:14px"><button class="ghost" onclick="closeM('mData')">Cerrar</button></div>
+</div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ---------- Datos ---------- */
+const KEY='rutaVirtualV1';
+let S=load();
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||{challenge:null,runs:[],history:[],weights:[]}}catch(e){return{challenge:null,runs:[],history:[],weights:[]}}}
+function save(){localStorage.setItem(KEY,JSON.stringify(S))}
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+function todayStr(){const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function dayNum(s){const [y,m,d]=s.split('-').map(Number);return Math.round(Date.UTC(y,m-1,d)/86400000)}
+function addDays(s,n){const t=new Date((dayNum(s)+n)*86400000);return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate())}
+function fmtDate(s){const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('es-ES',{day:'numeric',month:'short'})}
+const f1=n=>(Math.round(n*10)/10).toLocaleString('es-ES');
+
+/* ---------- Geometría ---------- */
+function hav(a,b){const R=6371,r=x=>x*Math.PI/180;const dLat=r(b[0]-a[0]),dLon=r(b[1]-a[1]);
+  const h=Math.sin(dLat/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function circlePts(c,lapKm,n=90){const r=lapKm/(2*Math.PI),pts=[];
+  for(let i=0;i<=n;i++){const a=2*Math.PI*i/n;pts.push([c[0]+r/111*Math.cos(a),c[1]+r/(111*Math.cos(c[0]*Math.PI/180))*Math.sin(a)])}return pts}
+function pointAt(ch,done){
+  if(ch.loop){const frac=(done%ch.lapKm)/ch.lapKm,pts=circlePts(ch.center,ch.lapKm,360);return pts[Math.floor(frac*360)]}
+  const c=ch.coords;if(!c||c.length<2)return null;
+  const cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));
+  const tot=cum[cum.length-1],t=Math.min(1,done/ch.km)*tot;
+  for(let i=1;i<c.length;i++){if(cum[i]>=t){const seg=cum[i]-cum[i-1]||1,k=(t-cum[i-1])/seg;
+    return [c[i-1][0]+(c[i][0]-c[i-1][0])*k,c[i-1][1]+(c[i][1]-c[i-1][1])*k]}}
+  return c[c.length-1]}
+
+/* ---------- Pantalla ---------- */
+let maps=[];
+function migrate(){
+  if(!Array.isArray(S.challenges))S.challenges=[];
+  if(S.challenge){const c=S.challenge;const ds=S.runs.map(r=>r.date);
+    c.start=[c.start,...ds].sort()[0];c.id=c.id||('c'+Date.now());S.challenges.push(c);S.challenge=null;save()}
+  S.challenges.forEach((c,i)=>{if(!c.id)c.id='c'+Date.now()+i})}
+function chDone(ch){return S.runs.filter(r=>r.date>=ch.start).reduce((a,r)=>a+r.km,0)}
+function chCard(ch){
+  const done=chDone(ch),left=Math.max(0,ch.km-done),today=todayStr();
+  const daysLeft=Math.max(0,dayNum(ch.end)-dayNum(today)+1);
+  const elapsed=Math.max(1,dayNum(today)-dayNum(ch.start)+1);
+  const need=daysLeft>0?left/daysLeft:left,pace=done/elapsed;
+  let eta='–',etaDate=null;
+  if(done>=ch.km)eta='¡Hecho!';
+  else if(pace>0){const d=Math.ceil(left/pace);etaDate=addDays(today,d);eta=fmtDate(etaDate)}
+  let cls='msg',txt;
+  if(done>=ch.km){cls+=' ok';txt='🎉 ¡Reto completado!'}
+  else if(daysLeft===0)txt='El plazo ha terminado. Te faltaron '+f1(left)+' km.'
+  else if(done===0)txt='Con '+f1(need)+' km al día llegas a tiempo.'
+  else if(etaDate&&etaDate<=ch.end){cls+=' ok';txt='✅ A tu ritmo llegas el '+fmtDate(etaDate)+' (límite '+fmtDate(ch.end)+').'}
+  else txt='⚠️ A tu ritmo llegarías el '+fmtDate(etaDate)+' (límite '+fmtDate(ch.end)+'). Necesitas '+f1(need)+' km/día.';
+  return `<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:start">
+      <b>${ch.name}${ch.loop?` · vueltas de ${f1(ch.lapKm)} km (${f1(done/ch.lapKm)} hechas)`:''}</b>
+      <button class="ghost" style="padding:4px 8px;font-size:12px" onclick="removeCh('${ch.id}')">Quitar</button>
+    </div>
+    <div class="big"><span>${f1(done)}</span> <small>/ ${f1(ch.km)} km</small></div>
+    <div class="bar"><div style="width:${Math.min(100,done/ch.km*100)}%"></div></div>
+    <div class="grid">
+      <div class="stat"><b>${f1(left)}</b><span>km que faltan</span></div>
+      <div class="stat"><b>${daysLeft}</b><span>días restantes</span></div>
+      <div class="stat"><b>${f1(need)}</b><span>km/día necesarios</span></div>
+      <div class="stat"><b>${eta}</b><span>llegada a tu ritmo</span></div>
+    </div>
+    <div class="${cls}">${txt}</div>
+    <div id="map_${ch.id}" class="cmap" style="height:260px;margin-top:10px;border-radius:12px;border:1px solid var(--line)"></div>
+  </div>`}
+function render(){
+  renderWeight();migrate();
+  const list=S.challenges;
+  $('empty').classList.toggle('hide',list.length>0);
+  $('main').classList.toggle('hide',list.length===0);
+  $('fab').classList.toggle('hide',list.length===0);
+  maps.forEach(m=>{try{m.remove()}catch(e){}});maps=[];
+  $('chList').innerHTML=list.map(chCard).join('');
+  const runs=[...S.runs].sort((a,b)=>b.date.localeCompare(a.date));
+  $('log').innerHTML=runs.length?runs.map(r=>`<div><span>${fmtDate(r.date)} · <b>${f1(r.km)} km</b></span><button onclick="delRun('${r.id}')">Borrar</button></div>`).join(''):'<span style="color:var(--mut)">Todavía sin salidas.</span>';
+  if(typeof L!=='undefined')list.forEach(ch=>drawMap(ch,chDone(ch)));
+}
+function removeCh(id){
+  if(!confirm('¿Quitar este reto? Se archiva y deja de contar.'))return;
+  const c=S.challenges.find(x=>x.id===id);
+  S.history.push({challenge:c,runs:S.runs.filter(r=>r.date>=c.start)});
+  S.challenges=S.challenges.filter(x=>x.id!==id);save();render()}
+function drawMap(ch,done){
+  const map=L.map('map_'+ch.id);maps.push(map);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+  const pts=ch.loop?circlePts(ch.center,ch.lapKm):ch.coords;
+  const line=L.polyline(pts,{color:'#5b7a99',weight:5,opacity:.8}).addTo(map);
+  const p=pointAt(ch,done);
+  if(!ch.loop&&p){
+    const c=ch.coords,cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));
+    const t=Math.min(1,done/ch.km)*cum[cum.length-1],seg=[];
+    for(let i=0;i<c.length;i++){if(cum[i]<=t)seg.push(c[i]);else break}
+    seg.push(p);L.polyline(seg,{color:'#ff6a3d',weight:6}).addTo(map)}
+  if(p)L.circleMarker(p,{radius:9,color:'#fff',weight:3,fillColor:'#ff6a3d',fillOpacity:1}).addTo(map);
+  map.fitBounds(line.getBounds(),{padding:[30,30]});
+}
+
+/* ---------- Registro de km ---------- */
+function openM(id){$(id).classList.add('on')}
+function closeM(id){$(id).classList.remove('on')}
+$('fab').onclick=()=>{$('addKm').value='';$('addDate').value=todayStr();openM('mAdd');setTimeout(()=>$('addKm').focus(),50)};
+$('addOk').onclick=()=>{
+  const km=parseFloat(String($('addKm').value).replace(',','.'));
+  if(!(km>0))return;
+  S.runs.push({id:Date.now()+'',date:$('addDate').value||todayStr(),km});
+  save();closeM('mAdd');render()};
+function delRun(id){if(confirm('¿Borrar esta salida?')){S.runs=S.runs.filter(r=>r.id!==id);save();render()}}
+
+/* ---------- Nuevo reto ---------- */
+function openNew(){openM('mNew')}
+$('btnNew').onclick=openNew;
+['t1','t2','t3'].forEach((t,i)=>$(t).onclick=()=>{
+  ['t1','t2','t3'].forEach((x,j)=>{$(x).classList.toggle('on',i===j);$('p'+(j+1)).classList.toggle('hide',i!==j)})});
+
+function startChallenge(ch,days){
+  migrate();
+  const start=todayStr();
+  S.challenges.push(Object.assign({id:'c'+Date.now(),start,end:addDays(start,days-1)},ch));
+  save();closeM('mNew');render()}
+
+const PLACES={
+ 'Gijón':[43.5322,-5.6611],'Santander':[43.4623,-3.8100],'Oviedo':[43.3614,-5.8494],'Avilés':[43.5547,-5.9248],
+ 'Llanes':[43.4197,-4.7544],'Ribadesella':[43.4614,-5.0583],'Cangas de Onís':[43.3510,-5.1300],'Covadonga':[43.3081,-5.0553],
+ 'Lastres':[43.5132,-5.2656],'Cudillero':[43.5636,-6.1456],'Luarca':[43.5415,-6.5316],'Ribadeo':[43.5340,-7.0420],
+ 'Santillana del Mar':[43.3873,-4.1060],'Laredo':[43.4108,-3.4180],'Castro Urdiales':[43.3833,-3.2167],'Potes':[43.1511,-4.6264],
+ 'Bilbao':[43.2630,-2.9350],'San Sebastián':[43.3183,-1.9812],'Vitoria':[42.8467,-2.6716],'Pamplona':[42.8125,-1.6458],
+ 'Logroño':[42.4627,-2.4450],'Burgos':[42.3439,-3.6969],'León':[42.5987,-5.5671],'Astorga':[42.4586,-6.0560],
+ 'Ponferrada':[42.5466,-6.5960],'Lugo':[43.0121,-7.5558],'A Coruña':[43.3623,-8.4115],'Santiago de Compostela':[42.8782,-8.5448],
+ 'Vigo':[42.2406,-8.7207],'Oporto':[41.1579,-8.6291],'Palencia':[42.0096,-4.5288],'Valladolid':[41.6523,-4.7245],
+ 'Salamanca':[40.9701,-5.6635],'Madrid':[40.4168,-3.7038],'Zaragoza':[41.6488,-0.8891],'Barcelona':[41.3874,2.1686]
+};
+async function geocode(q){
+  const mm=q.trim().match(/^(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)$/);if(mm)return {name:'Mi ubicación',ll:[+mm[1],+mm[3]]};
+  const k=Object.keys(PLACES).find(n=>n.toLowerCase()===q.trim().toLowerCase());
+  if(k)return {name:k,ll:PLACES[k]};
+  const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
+  const j=await r.json();if(!j.length)throw new Error('No encuentro "'+q+'"');
+  return {name:(j[0].name||j[0].display_name.split(',')[0]),ll:[+j[0].lat,+j[0].lon]}}
+async function route(a,b){
+  const u=`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
+  const j=await (await fetch(u)).json();
+  if(!j.routes||!j.routes[0])throw new Error('Sin ruta');
+  const rt=j.routes[0];
+  return {km:rt.distance/1000,coords:rt.geometry.coordinates.map(c=>[c[1],c[0]])}}
+function routeOpt(from,to,rt,days,target){
+  const diff=target?` <small>(${rt.km>target?'+':''}${f1(rt.km-target)} km vs. tu objetivo)</small>`:'';
+  return `<div class="opt"><div><b>${from} → ${to}</b><br><small>${f1(rt.km)} km · ${f1(rt.km/days)} km/día</small>${diff}</div><button class="pri" data-go>Elegir</button></div>`}
+
+/* Autocompletado en vivo (OpenStreetMap / Nominatim) */
+function attachSearch(id){
+  const inp=$(id),dl=$('dl_'+id);let t,q0='';
+  inp.addEventListener('input',()=>{
+    clearTimeout(t);const q=inp.value.trim();
+    if(q.length<3||q===q0){return}
+    t=setTimeout(async()=>{
+      q0=q;
+      try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&addressdetails=0&q='+encodeURIComponent(q));
+        const j=await r.json();
+        dl.innerHTML=j.map(x=>`<option value="${x.display_name.split(',').slice(0,3).join(',').replace(/"/g,'')}"></option>`).join('')
+      }catch(e){}
+    },450)})}
+['sFrom','cFrom','cTo'].forEach(attachSearch);
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function overpassTowns(ll,rKm,bigOnly){
+  const q=`[out:json][timeout:25];node[place~"^(${bigOnly?'city':'city|town'})$"](around:${Math.round(rKm*1000)},${ll[0]},${ll[1]});out 400;`;
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
+  const j=await r.json();
+  return j.elements.filter(e=>e.tags&&e.tags.name).map(e=>({n:e.tags.name,ll:[e.lat,e.lon]}))}
+function bearing(a,b){const r=x=>x*Math.PI/180,y=Math.sin(r(b[1]-a[1]))*Math.cos(r(b[0])),
+  x=Math.cos(r(a[0]))*Math.sin(r(b[0]))-Math.sin(r(a[0]))*Math.cos(r(b[0]))*Math.cos(r(b[1]-a[1]));
+  return (Math.atan2(y,x)*180/Math.PI+360)%360}
+
+$('sLoc').onclick=()=>{
+  if(!navigator.geolocation){alert('Tu navegador no da la ubicación');return}
+  navigator.geolocation.getCurrentPosition(p=>{$('sFrom').value=p.coords.latitude.toFixed(4)+', '+p.coords.longitude.toFixed(4)},()=>alert('No he podido obtener tu ubicación'))};
+
+$('sGo').onclick=async()=>{
+  const out=$('sOut'),target=parseFloat($('sKm').value),days=parseInt($('sDays').value)||10;
+  if(!(target>0)){return}
+  out.innerHTML='<p>Buscando origen…</p>';
+  try{
+    const v=$('sFrom').value.trim(),m=v.match(/^(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)$/);
+    const from=m?{name:'Mi ubicación',ll:[+m[1],+m[3]]}:await geocode(v||'Gijón');
+    out.innerHTML='<p>Buscando poblaciones a unos '+f1(target)+' km…</p>';
+    // la carretera suele ser ~1.25 veces la línea recta
+    const straight=target/1.25;
+    let towns=await overpassTowns(from.ll,straight*1.25,target>250);
+    towns=towns.map(t=>({...t,d:hav(from.ll,t.ll)}))
+      .filter(t=>t.d>straight*0.8&&t.d<straight*1.2&&t.n!==from.name);
+    if(!towns.length){out.innerHTML='<p>No encuentro poblaciones a esa distancia en línea recta (¿mar por medio?). Prueba otra distancia u origen, o usa "Origen → destino".</p>';return}
+    // variedad: un candidato por sector de 30º, el más cercano a la distancia ideal
+    const sec={};
+    towns.forEach(t=>{const k=Math.floor(bearing(from.ll,t.ll)/30);
+      if(!sec[k]||Math.abs(t.d-straight)<Math.abs(sec[k].d-straight))sec[k]=t});
+    const cands=Object.values(sec).slice(0,10);
+    out.innerHTML='<p>Calculando rutas reales ('+cands.length+')…</p>';
+    const res=[];
+    for(const c of cands){
+      try{res.push({c,rt:await route(from.ll,c.ll)})}catch(e){}
+      await sleep(150)}
+    res.sort((a,b)=>Math.abs(a.rt.km-target)-Math.abs(b.rt.km-target));
+    const top=res.slice(0,6);
+    if(!top.length){out.innerHTML='<p>No he podido calcular rutas. Prueba de nuevo.</p>';return}
+    out.innerHTML=top.map(x=>routeOpt(from.name,x.c.n,x.rt,days,target)).join('');
+    out.querySelectorAll('[data-go]').forEach((b,i)=>b.onclick=()=>{const x=top[i];
+      startChallenge({name:`${from.name} → ${x.c.n}`,km:Math.round(x.rt.km*10)/10,coords:x.rt.coords},days)});
+  }catch(e){out.innerHTML='<p>Error: '+e.message+'. Hace falta conexión a internet.</p>'}};
+
+$('cGo').onclick=async()=>{
+  const out=$('cOut'),days=parseInt($('cDays').value)||10;
+  out.innerHTML='<p>Calculando…</p>';
+  try{
+    const a=await geocode($('cFrom').value||'Gijón'),b=await geocode($('cTo').value);
+    const rt=await route(a.ll,b.ll);
+    out.innerHTML=routeOpt(a.name,b.name,rt,days);
+    out.querySelector('[data-go]').onclick=()=>startChallenge({name:`${a.name} → ${b.name}`,km:Math.round(rt.km*10)/10,coords:rt.coords},days);
+  }catch(e){out.innerHTML='<p>Error: '+e.message+'</p>'}};
+
+/* Sitios de distancia notable */
+const NOTABLE=[
+ {t:'Los Ángeles → San Diego',a:[34.0522,-118.2437],b:[32.7157,-117.1611]},
+ {t:'Gijón → Santander',a:PLACES['Gijón'],b:PLACES['Santander']},
+ {t:'Gijón → Santiago de Compostela',a:PLACES['Gijón'],b:PLACES['Santiago de Compostela']},
+ {t:'Madrid → Barcelona',a:PLACES['Madrid'],b:PLACES['Barcelona']},
+ {t:'Londres → París',a:[51.5074,-0.1278],b:[48.8566,2.3522]},
+ {t:'Nueva York → Washington D. C.',a:[40.7128,-74.0060],b:[38.9072,-77.0369]},
+ {t:'Silverstone · GP de F1 (52 vueltas)',loop:true,center:[52.0786,-1.0169],lapKm:5.891,laps:52},
+ {t:'Mónaco · GP de F1 (78 vueltas)',loop:true,center:[43.7347,7.4206],lapKm:3.337,laps:78},
+ {t:'Spa-Francorchamps · GP de F1 (44 vueltas)',loop:true,center:[50.4372,5.9714],lapKm:7.004,laps:44},
+ {t:'Campo base del Everest (Lukla → EBC, trekking)',km:65,coords:[[27.6869,86.7314],[27.7456,86.7122],[27.8069,86.7140],[27.8366,86.7644],[27.8918,86.8319],[27.9500,86.8100],[27.9807,86.8294],[28.0043,86.8528]]},
+ {t:'Maratón (42,195 km) en Gijón',loop:true,center:PLACES['Gijón'],lapKm:42.195,laps:1}
+];
+$('nList').innerHTML=NOTABLE.map((n,i)=>{
+  const km=n.km?n.km:n.loop?n.lapKm*n.laps:Math.round(hav(n.a,n.b)*1.25);
+  return `<div class="opt"><div><b>${n.t}</b><br><small>${n.loop||n.km?f1(km)+' km':'≈ '+km+' km (se ajusta con la ruta real)'}</small></div><button class="pri" data-n="${i}">Elegir</button></div>`}).join('');
+$('nList').querySelectorAll('[data-n]').forEach(b=>b.onclick=async()=>{
+  const n=NOTABLE[+b.dataset.n],days=parseInt($('nDays').value)||20;
+  if(n.km){startChallenge({name:n.t,km:n.km,coords:n.coords},days);return}
+  if(n.loop){startChallenge({name:n.t,km:Math.round(n.lapKm*n.laps*10)/10,loop:true,lapKm:n.lapKm,center:n.center},days);return}
+  b.textContent='…';
+  try{const rt=await route(n.a,n.b);startChallenge({name:n.t,km:Math.round(rt.km*10)/10,coords:rt.coords},days)}
+  catch(e){b.textContent='Error';}});
+
+/* ---------- Peso ---------- */
+let wForced=false;
+function wList(){if(!Array.isArray(S.weights))S.weights=[];return [...S.weights].sort((a,b)=>a.date.localeCompare(b.date))}
+function wDue(){ // true si toca pesarse y no se ha hecho
+  const l=wList();if(!l.length)return true;
+  const last=l[l.length-1],today=todayStr();
+  const dow=S.weightDay!=null?S.weightDay:new Date(last.date+'T12:00:00').getDay();
+  // fecha en la que toca la siguiente medida: primer día con ese día de la semana, al menos 5 días después de la última
+  let d=addDays(last.date,1),n=0;
+  while(n<8){const dd=new Date(d+'T12:00:00').getDay();if(dd===dow&&dayNum(d)-dayNum(last.date)>=5)break;d=addDays(d,1);n++}
+  return dayNum(today)>=dayNum(d)}
+function wNextText(){
+  const l=wList();if(!l.length)return 'Aún no hay ninguna medida.';
+  const last=l[l.length-1],dow=S.weightDay!=null?S.weightDay:new Date(last.date+'T12:00:00').getDay();
+  let d=addDays(last.date,1);while(!(new Date(d+'T12:00:00').getDay()===dow&&dayNum(d)-dayNum(last.date)>=5))d=addDays(d,1);
+  const names=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+  return 'Próxima medida: '+names[dow]+' '+fmtDate(d)+' (recién levantado).'}
+function openW(forced){
+  wForced=!!forced;
+  $('wKg').value='';$('wDate').value=todayStr();
+  $('wCancel').classList.toggle('hide',wForced);
+  $('mW').classList.toggle('lock',wForced);
+  $('wTitle').textContent=wForced?'⚖️ Toca pesarse':'⚖️ Añadir peso';
+  $('wText').textContent=wForced?'Hoy toca tu pesaje semanal. No podrás seguir hasta guardarlo. Pésate recién levantado, antes de desayunar y tras ir al baño.':'Pésate nada más levantarte, antes de desayunar y tras ir al baño.';
+  openM('mW');setTimeout(()=>$('wKg').focus(),50)}
+$('wBtn').onclick=()=>openW(false);
+$('wCancel').onclick=()=>closeM('mW');
+$('wOk').onclick=()=>{
+  const kg=parseFloat(String($('wKg').value).replace(',','.'));
+  if(!(kg>20&&kg<400)){$('wKg').focus();return}
+  const date=$('wDate').value||todayStr();
+  if(!Array.isArray(S.weights))S.weights=[];
+  S.weights=S.weights.filter(w=>w.date!==date);
+  S.weights.push({id:Date.now()+'',date,kg});
+  if(S.weightDay==null)S.weightDay=new Date(date+'T12:00:00').getDay();
+  save();closeM('mW');wForced=false;render()};
+$('mW').addEventListener('click',e=>{if(e.target===$('mW')&&!wForced)closeM('mW')});
+function delW(id){if(confirm('¿Borrar esta medida?')){S.weights=S.weights.filter(w=>w.id!==id);save();render()}}
+function wChartSvg(l){
+  if(l.length<2)return '<p style="color:var(--mut);font-size:13px">La gráfica aparecerá con 2 o más medidas.</p>';
+  const W=640,H=240,pl=40,pr=14,pt=14,pb=28;
+  const xs=l.map(w=>dayNum(w.date)),ys=l.map(w=>w.kg);
+  const x0=Math.min(...xs),x1=Math.max(...xs);
+  let y0=Math.min(...ys),y1=Math.max(...ys);const m=Math.max(0.5,(y1-y0)*0.2);y0-=m;y1+=m;
+  const X=v=>pl+(v-x0)/Math.max(1,x1-x0)*(W-pl-pr),Y=v=>pt+(1-(v-y0)/(y1-y0))*(H-pt-pb);
+  let g='';
+  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4,y=Y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="#26364a"/><text x="${pl-6}" y="${y+4}" text-anchor="end">${f1(v)}</text>`}
+  const path=l.map((w,i)=>(i?'L':'M')+X(dayNum(w.date)).toFixed(1)+' '+Y(w.kg).toFixed(1)).join(' ');
+  const dots=l.map(w=>`<circle cx="${X(dayNum(w.date))}" cy="${Y(w.kg)}" r="4" fill="#ff6a3d" stroke="#fff" stroke-width="1.5"><title>${fmtDate(w.date)}: ${f1(w.kg)} kg</title></circle>`).join('');
+  const step=Math.ceil(l.length/6);
+  const lab=l.map((w,i)=>i%step===0||i===l.length-1?`<text x="${X(dayNum(w.date))}" y="${H-8}" text-anchor="middle">${fmtDate(w.date)}</text>`:'').join('');
+  return `<svg class="wchart" viewBox="0 0 ${W} ${H}">${g}<path d="${path}" fill="none" stroke="#ff6a3d" stroke-width="3" stroke-linejoin="round"/>${dots}${lab}</svg>`}
+function renderWeight(){
+  const l=wList();
+  if(l.length){const last=l[l.length-1],first=l[0],d=last.kg-first.kg;
+    $('wInfo').textContent=`Última: ${f1(last.kg)} kg (${fmtDate(last.date)})`+(l.length>1?` · Cambio total: ${d>0?'+':''}${f1(d)} kg. `:'. ')+wNextText();
+  }else $('wInfo').textContent='Aún no hay ninguna medida.';
+  $('wChart').innerHTML=wChartSvg(l);
+  $('wLog').innerHTML=[...l].reverse().slice(0,8).map(w=>`<div><span>${fmtDate(w.date)} · <b>${f1(w.kg)} kg</b></span><button onclick="delW('${w.id}')">Borrar</button></div>`).join('');
+  if(wDue()&&!$('mW').classList.contains('on'))openW(true)}
+
+/* ---------- Copia ---------- */
+$('btnData').onclick=()=>openM('mData');
+$('exp').onclick=()=>{const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));
+  a.download='ruta-virtual-copia.json';a.click()};
+$('imp').onclick=()=>$('impFile').click();
+$('impFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{S=JSON.parse(r.result);save();closeM('mData');render()}catch(x){alert('Archivo no válido')}};r.readAsText(f)};
+
+render();
+</script>
+<div id="lock" style="position:fixed;inset:0;background:#0f1720;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px">
+  <div class="card" style="max-width:340px;width:100%;text-align:center">
+    <h1>🔒 Ruta virtual</h1>
+    <p style="color:var(--mut)">Introduce la contraseña</p>
+    <input id="pw" type="password" autocomplete="current-password" style="text-align:center">
+    <div id="pwErr" style="color:#ff6a6a;font-size:13px;min-height:18px;margin:6px 0"></div>
+    <button class="pri" id="pwOk" style="width:100%">Entrar</button>
+  </div>
+</div>
+<script>
+(function(){
+  const H="8d48cfb3079b8d790607f8e0d0af155e8ff56a8fc8b840b0b25798847262c209",lock=document.getElementById('lock');
+  async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+  try{if(localStorage.getItem('rvAuth')===H){lock.remove();return}}catch(e){}
+  async function go(){let ok=false;try{ok=(await sha(document.getElementById('pw').value))===H}catch(e){ok=document.getElementById('pw').value==='Edumenta'}
+    if(ok){try{localStorage.setItem('rvAuth',H)}catch(e){}lock.remove()}else document.getElementById('pwErr').textContent='Contraseña incorrecta'}
+  document.getElementById('pwOk').onclick=go;
+  document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+})();
+</script>
+</body>
+</html>
