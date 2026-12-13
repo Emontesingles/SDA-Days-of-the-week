@@ -55,6 +55,7 @@ input,select{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px 
   <div class="top">
     <h1>🏃 Ruta virtual</h1>
     <div style="display:flex;gap:6px">
+      <button class="ghost" id="btnG" title="Modo Goggins">💀</button>
       <button class="ghost" id="btnNew">+ Reto</button>
       <button class="ghost" id="btnData">Copia</button>
     </div>
@@ -160,7 +161,7 @@ input,select{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px 
   <div id="celEmoji" style="font-size:54px">🎉</div>
   <h2 id="celTitle" style="margin:6px 0"></h2>
   <div id="celName" style="color:var(--mut);font-size:13px"></div>
-  <p id="celText" style="font-size:16px;line-height:1.45"></p>
+  <p id="celText" style="font-size:16px;line-height:1.45;white-space:pre-line"></p>
   <button class="pri" id="celOk" style="width:100%">¡A por más!</button>
 </div></div>
 
@@ -223,6 +224,9 @@ const MILE_MSG={
  90:['¡Más del 90%! Estás a un último esfuerzo de cerrarlo.','90%: ya casi lo tocas. Cuando acabes, vas a querer otro reto.'],
  100:['🏁 ¡RETO COMPLETADO! Lo has conseguido kilómetro a kilómetro. Elige el siguiente cuando quieras.','🏁 ¡Meta! Lo que parecía lejos ya está recorrido. Te has ganado una buena cena.']};
 const FINAL_TIPS=['Es una sola salida: hazla hoy y cierras el reto.','¿Y si lo terminas hoy? Sal antes de que se haga de noche, con música.','Menos de lo que cuesta una tarde de sofá. Hoy es el día de cerrarlo.','Una salida más y se acabó. ¡Ve a por la meta!'];
+const GOG=['¿Quién va a cargar los botes? ¡Stay hard! 💀','Cuando tu mente dice «ya está», en realidad solo has usado el 40% de lo que tienes. Sigue. (idea de David Goggins)','Endurece tu mente: el cuerpo solo hace lo que la cabeza le permite. ¡Stay hard! 💀','Nadie va a hacerlo por ti. Hoy te toca a ti. ¡Stay hard! 💀','La comodidad no te lleva a ningún sitio. Sal de ella. (estilo David Goggins)','No te pares cuando estés cansado: párate cuando hayas terminado. (idea de David Goggins)','Si hace frío y es de noche, mejor: así el entreno vale el doble. ¡Stay hard! 💀','Hoy la motivación es lo de menos: es disciplina. Ponte las zapatillas. ¡Stay hard! 💀','Nadie va a venir a salvarte. Sal a correr. (idea de David Goggins)'];
+const gog=()=>S.goggins===false?'':pick(GOG);
+function dailyGog(){if(S.goggins===false)return '';return `<div class="card"><div style="font-size:14px">💀 ${GOG[dayNum(todayStr())%GOG.length]}</div></div>`}
 let celQ=[];
 function showNextCel(){
   const it=celQ.shift();if(!it){closeM('mCel');return}
@@ -234,16 +238,16 @@ function milestonesFor(ch,before,after){
   const crossed=MILES.filter(m=>pB<m&&pA>=m);
   const leftB=ch.km-before,leftA=ch.km-after;
   if(crossed.length){const m=Math.max(...crossed);
-    out.push({emoji:m===100?'🏆':m>=50?'🔥':'🎉',title:m===100?'¡Reto completado!':`¡${m}% completado!`,name:ch.name,text:pick(MILE_MSG[m])})}
+    out.push({emoji:m===100?'🏆':m>=50?'🔥':'🎉',title:m===100?'¡Reto completado!':`¡${m}% completado!`,name:ch.name,text:pick(MILE_MSG[m])+(S.goggins===false?'':'\n\n'+gog())})}
   if(leftB>=FINAL_KM&&leftA<FINAL_KM&&leftA>0)
-    out.push({emoji:'🔥',title:`¡Solo ${f1(leftA)} km para la meta!`,name:ch.name,text:'Estás a menos de '+FINAL_KM+' km. '+pick(FINAL_TIPS)});
+    out.push({emoji:'🔥',title:`¡Solo ${f1(leftA)} km para la meta!`,name:ch.name,text:'Estás a menos de '+FINAL_KM+' km. '+pick(FINAL_TIPS)+(S.goggins===false?'':'\n\n'+gog())});
   return out}
 function idleBanner(){
   if(!S.runs.length){
     const old=S.challenges.some(c=>dayNum(todayStr())-dayNum(c.start)>=2);
     return old?'<div class="card"><div class="msg fire">👟 Todavía no has registrado ninguna salida. Hoy: 20 minutos suaves y el puntito se mueve.</div></div>':''}
   const last=S.runs.map(r=>r.date).sort().pop(),d=dayNum(todayStr())-dayNum(last);
-  if(d>=3)return `<div class="card"><div class="msg fire">⏰ Llevas <b>${d} días</b> sin salir. ${pick(['No hace falta un entreno épico: 3 km y listo.','Lo más difícil es salir por la puerta; los primeros 5 minutos son los peores.','Un trote corto hoy vale más que una salida larga que no haces.'])}</div></div>`;
+  if(d>=3)return `<div class="card"><div class="msg fire">⏰ Llevas <b>${d} días</b> sin salir. ${pick(['No hace falta un entreno épico: 3 km y listo.','Lo más difícil es salir por la puerta; los primeros 5 minutos son los peores.','Un trote corto hoy vale más que una salida larga que no haces.'])} ${gog()}</div></div>`;
   return ''}
 function chDone(ch){return S.runs.filter(r=>r.date>=ch.start).reduce((a,r)=>a+r.km,0)}
 function chCard(ch){
@@ -262,7 +266,7 @@ function chCard(ch){
   else txt='⚠️ A tu ritmo llegarías el '+fmtDate(etaDate)+' (límite '+fmtDate(ch.end)+'). Necesitas '+f1(need)+' km/día.';
   const pct=done/ch.km*100,nm=MILES.find(m=>pct<m);
   const nextTxt=done>=ch.km?'':`Próximo hito: ${nm}% · a ${f1(ch.km*nm/100-done)} km`;
-  const fire=(left>0&&left<FINAL_KM)?`<div class="msg fire">🔥 <b>¡Solo te quedan ${f1(left)} km!</b> ${pick(FINAL_TIPS)}</div>`:'';
+  const fire=(left>0&&left<FINAL_KM)?`<div class="msg fire">🔥 <b>¡Solo te quedan ${f1(left)} km!</b> ${pick(FINAL_TIPS)} ${gog()}</div>`:'';
   return `<div class="card">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:start">
       <b>${ch.name}${ch.loop?` · vueltas de ${f1(ch.lapKm)} km (${f1(done/ch.lapKm)} hechas)`:''}</b>
@@ -286,7 +290,8 @@ function render(){
   $('main').classList.toggle('hide',list.length===0);
   $('fab').classList.toggle('hide',list.length===0);
   maps.forEach(m=>{try{m.remove()}catch(e){}});maps=[];
-  $('chList').innerHTML=idleBanner()+list.map(chCard).join('');
+  $('chList').innerHTML=idleBanner()+dailyGog()+list.map(chCard).join('');
+  $('btnG').style.opacity=S.goggins===false?.4:1;
   const runs=[...S.runs].sort((a,b)=>b.date.localeCompare(a.date));
   $('log').innerHTML=runs.length?runs.map(r=>`<div><span>${fmtDate(r.date)} · <b>${f1(r.km)} km</b></span><button onclick="delRun('${r.id}')">Borrar</button></div>`).join(''):'<span style="color:var(--mut)">Todavía sin salidas.</span>';
   if(typeof L!=='undefined')list.forEach(ch=>drawMap(ch,chDone(ch)));
@@ -462,6 +467,7 @@ $('nList').querySelectorAll('[data-n]').forEach(b=>b.onclick=async()=>{
   try{const rt=await route(n.a,n.b);startChallenge({name:n.t,km:Math.round(rt.km*10)/10,coords:rt.coords},days)}
   catch(e){b.textContent='Error';}});
 
+$('btnG').onclick=()=>{S.goggins=(S.goggins===false);save();render()};
 /* ---------- Peso ---------- */
 let wForced=false;
 function wList(){if(!Array.isArray(S.weights))S.weights=[];return [...S.weights].sort((a,b)=>a.date.localeCompare(b.date))}
