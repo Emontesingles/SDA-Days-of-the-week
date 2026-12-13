@@ -55,6 +55,7 @@ input,select{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px 
   <div class="top">
     <h1>🏃 Ruta virtual</h1>
     <div style="display:flex;gap:6px">
+      <button class="ghost" id="btnCloud" title="Sincronizar online">☁️</button>
       <button class="ghost" id="btnG" title="Modo Goggins">💀</button>
       <button class="ghost" id="btnNew">+ Reto</button>
       <button class="ghost" id="btnData">Copia</button>
@@ -165,6 +166,23 @@ input,select{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px 
   <button class="pri" id="celOk" style="width:100%">¡A por más!</button>
 </div></div>
 
+<!-- Cuenta online -->
+<div class="modal" id="mCloud"><div class="box">
+  <b>☁️ Datos online</b>
+  <p id="cInfo" style="color:var(--mut);font-size:13px">Entra con tu cuenta para guardar y recuperar tus datos en cualquier dispositivo.</p>
+  <div id="cForm">
+    <label>Correo</label><input id="cMail" type="email" autocomplete="email">
+    <label>Contraseña (mín. 8)</label><input id="cPass" type="password" autocomplete="current-password">
+    <div id="cErr" style="color:#ff6a6a;font-size:13px;min-height:18px;margin:6px 0"></div>
+    <div class="row"><button class="pri" id="cIn">Entrar</button><button id="cUp">Crear cuenta</button></div>
+  </div>
+  <div id="cOutBox" class="hide">
+    <div class="row" style="margin-top:8px"><button class="pri" id="cSync">Sincronizar ahora</button><button id="cOutBtn">Cerrar sesión</button></div>
+    <div id="cMsg" style="color:var(--mut);font-size:13px;margin-top:8px"></div>
+  </div>
+  <div style="margin-top:14px"><button class="ghost" onclick="closeM('mCloud')">Cerrar</button></div>
+</div></div>
+
 <!-- Copia -->
 <div class="modal" id="mData"><div class="box">
   <b>Copia de seguridad</b>
@@ -178,12 +196,13 @@ input,select{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px 
 </div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* ---------- Datos ---------- */
 const KEY='rutaVirtualV1';
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{challenge:null,runs:[],history:[],weights:[]}}catch(e){return{challenge:null,runs:[],history:[],weights:[]}}}
-function save(){localStorage.setItem(KEY,JSON.stringify(S))}
+function save(){S._ts=Date.now();localStorage.setItem(KEY,JSON.stringify(S));if(typeof queueSync==='function')queueSync()}
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
 function todayStr(){const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
@@ -227,6 +246,26 @@ const FINAL_TIPS=['Es una sola salida: hazla hoy y cierras el reto.','¿Y si lo 
 const GOG=['¿Quién va a cargar los botes? ¡Stay hard! 💀','Cuando tu mente dice «ya está», en realidad solo has usado el 40% de lo que tienes. Sigue. (idea de David Goggins)','Endurece tu mente: el cuerpo solo hace lo que la cabeza le permite. ¡Stay hard! 💀','Nadie va a hacerlo por ti. Hoy te toca a ti. ¡Stay hard! 💀','La comodidad no te lleva a ningún sitio. Sal de ella. (estilo David Goggins)','No te pares cuando estés cansado: párate cuando hayas terminado. (idea de David Goggins)','Si hace frío y es de noche, mejor: así el entreno vale el doble. ¡Stay hard! 💀','Hoy la motivación es lo de menos: es disciplina. Ponte las zapatillas. ¡Stay hard! 💀','Nadie va a venir a salvarte. Sal a correr. (idea de David Goggins)'];
 const gog=()=>S.goggins===false?'':pick(GOG);
 function dailyGog(){if(S.goggins===false)return '';return `<div class="card"><div style="font-size:14px">💀 ${GOG[dayNum(todayStr())%GOG.length]}</div></div>`}
+const MEDALS=[{id:'s5',days:5,emoji:'🥈',name:'5 días seguidos'},{id:'s10',days:10,emoji:'🥇',name:'10 días seguidos'}];
+function streaks(){
+  const ds=[...new Set(S.runs.map(r=>r.date))].map(dayNum).sort((a,b)=>a-b);
+  let best=0,run=0,prev=null;
+  ds.forEach(d=>{run=(prev!==null&&d===prev+1)?run+1:1;prev=d;if(run>best)best=run});
+  // racha actual: termina hoy o ayer
+  const set=new Set(ds),t=dayNum(todayStr());let cur=0,d=set.has(t)?t:t-1;
+  while(set.has(d)){cur++;d--}
+  return {best,cur}}
+function newMedals(){
+  if(!Array.isArray(S.medals))S.medals=[];
+  const {best}=streaks(),out=[];
+  MEDALS.forEach(m=>{if(best>=m.days&&!S.medals.includes(m.id)){S.medals.push(m.id);out.push({emoji:m.emoji,title:'¡Medalla: '+m.name+'!',name:'Constancia',text:m.days===5?'Cinco días seguidos corriendo. Ya tienes un hábito en marcha.':'¡Diez días seguidos! Esto ya no es una racha, es una forma de ser.'+(S.goggins===false?'':'\n\n'+gog())})}});
+  if(out.length)save();return out}
+function medalsCard(){
+  const {best,cur}=streaks(),have=Array.isArray(S.medals)?S.medals:[];
+  const nx=MEDALS.find(m=>!have.includes(m.id));
+  return `<div class="card"><b>🏅 Medallas</b>
+    <div style="display:flex;gap:10px;margin:8px 0">${MEDALS.map(m=>`<div class="stat" style="flex:1;text-align:center;${have.includes(m.id)?'':'filter:grayscale(1);opacity:.45'}"><div style="font-size:30px">${m.emoji}</div><span>${m.name}</span></div>`).join('')}</div>
+    <div class="next">Racha actual: <b>${cur}</b> día${cur===1?'':'s'} · mejor racha: ${best}${nx?` · te faltan ${Math.max(0,nx.days-cur)} día${nx.days-cur===1?'':'s'} seguidos para «${nx.name}»`:''}</div></div>`}
 let celQ=[];
 function showNextCel(){
   const it=celQ.shift();if(!it){closeM('mCel');return}
@@ -290,7 +329,7 @@ function render(){
   $('main').classList.toggle('hide',list.length===0);
   $('fab').classList.toggle('hide',list.length===0);
   maps.forEach(m=>{try{m.remove()}catch(e){}});maps=[];
-  $('chList').innerHTML=idleBanner()+dailyGog()+list.map(chCard).join('');
+  $('chList').innerHTML=idleBanner()+dailyGog()+medalsCard()+list.map(chCard).join('');
   $('btnG').style.opacity=S.goggins===false?.4:1;
   const runs=[...S.runs].sort((a,b)=>b.date.localeCompare(a.date));
   $('log').innerHTML=runs.length?runs.map(r=>`<div><span>${fmtDate(r.date)} · <b>${f1(r.km)} km</b></span><button onclick="delRun('${r.id}')">Borrar</button></div>`).join(''):'<span style="color:var(--mut)">Todavía sin salidas.</span>';
@@ -328,6 +367,7 @@ $('addOk').onclick=()=>{
   S.runs.push({id:Date.now()+'',date:$('addDate').value||todayStr(),km});
   save();closeM('mAdd');render();
   celQ=[];S.challenges.forEach(c=>{celQ.push(...milestonesFor(c,before[c.id],chDone(c)))});
+  celQ.unshift(...newMedals());render();
   if(celQ.length)showNextCel()};
 function delRun(id){if(confirm('¿Borrar esta salida?')){S.runs=S.runs.filter(r=>r.id!==id);save();render()}}
 
@@ -528,6 +568,42 @@ function renderWeight(){
   $('wChart').innerHTML=wChartSvg(l);
   $('wLog').innerHTML=[...l].reverse().slice(0,8).map(w=>`<div><span>${fmtDate(w.date)} · <b>${f1(w.kg)} kg</b></span><button onclick="delW('${w.id}')">Borrar</button></div>`).join('');
   if(wDue()&&!$('mW').classList.contains('on'))openW(true)}
+
+/* ---------- Supabase ---------- */
+const SB_URL='https://afazjstiqcbopymtrsvt.supabase.co',SB_KEY='sb_publishable_grY8nANvjpLiGKffKTm1KQ_aAgQ78zt';
+let sb=null,sbUser=null,syncT=null;
+try{if(window.supabase)sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
+function cloudUi(msg){
+  $('btnCloud').textContent=sbUser?'☁️✓':'☁️';
+  $('cForm').classList.toggle('hide',!!sbUser);$('cOutBox').classList.toggle('hide',!sbUser);
+  $('cInfo').textContent=sbUser?('Conectado como '+sbUser.email):'Entra con tu cuenta para guardar y recuperar tus datos en cualquier dispositivo.';
+  if(msg!==undefined)$('cMsg').textContent=msg}
+function queueSync(){if(!sb||!sbUser)return;clearTimeout(syncT);syncT=setTimeout(push,1200)}
+async function push(){
+  if(!sb||!sbUser)return;
+  const {error}=await sb.from('tracker_carrera').upsert({user_id:sbUser.id,data:S,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+  cloudUi(error?'Error al guardar online: '+error.message:'Guardado online ✓ '+new Date().toLocaleTimeString('es-ES'))}
+async function pull(){
+  if(!sb||!sbUser)return;
+  const {data,error}=await sb.from('tracker_carrera').select('data').maybeSingle();
+  if(error){cloudUi('Error al leer: '+error.message);return}
+  if(data&&data.data&&(data.data._ts||0)>(S._ts||0)){
+    S=data.data;localStorage.setItem(KEY,JSON.stringify(S));render();cloudUi('Datos online cargados ✓')
+  }else await push()}
+$('btnCloud').onclick=()=>{cloudUi();openM('mCloud')};
+async function auth(kind){
+  $('cErr').textContent='';
+  if(!sb){$('cErr').textContent='No se pudo cargar Supabase (¿sin conexión?)';return}
+  const email=$('cMail').value.trim(),password=$('cPass').value;
+  const r=kind==='up'?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+  if(r.error){$('cErr').textContent=r.error.message;return}
+  if(kind==='up'&&!r.data.session){$('cErr').textContent='Cuenta creada. Revisa tu correo para confirmarla y luego pulsa Entrar.';return}}
+$('cIn').onclick=()=>auth('in');$('cUp').onclick=()=>auth('up');
+$('cSync').onclick=pull;
+$('cOutBtn').onclick=async()=>{await sb.auth.signOut();sbUser=null;cloudUi('')};
+if(sb)sb.auth.onAuthStateChange((ev,session)=>{
+  const was=sbUser;sbUser=session?session.user:null;cloudUi();
+  if(sbUser&&!was){setTimeout(pull,0)}});
 
 /* ---------- Copia ---------- */
 $('btnData').onclick=()=>openM('mData');
